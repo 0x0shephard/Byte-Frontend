@@ -30,7 +30,7 @@ export function usePosition(marketId, userAddress = null) {
   // Position struct: PositionView { size, margin, entryPriceX18, lastFundingIndex, realizedPnL }
   // size and lastFundingIndex are int256, others are uint256
 
-  if (!data || !addressToUse || !Array.isArray(data)) {
+  if (!data || !addressToUse) {
     return {
       position: null,
       isLoading,
@@ -40,12 +40,12 @@ export function usePosition(marketId, userAddress = null) {
   }
 
   // Parse the position data from struct
-  // Wagmi returns struct as array: [size, margin, entryPriceX18, lastFundingIndex, realizedPnL]
-  const size = data[0] || 0n;
-  const margin = data[1] || 0n;
-  const entryPriceX18 = data[2] || 0n;
-  const lastFundingIndex = data[3] || 0n;
-  const realizedPnL = data[4] || 0n;
+  // Wagmi v2 returns struct as object with named properties, not array
+  const size = data.size || 0n;
+  const margin = data.margin || 0n;
+  const entryPriceX18 = data.entryPriceX18 || 0n;
+  const lastFundingIndex = data.lastFundingIndex || 0n;
+  const realizedPnL = data.realizedPnL || 0n;
 
   const position = {
     size: size ? formatUnits(size, 18) : '0',
@@ -149,6 +149,7 @@ export function useOpenPosition(marketId) {
       functionName: 'openPosition',
       args: [marketId, isLong, sizeWei, priceLimitWei],
       chainId: SEPOLIA_CHAIN_ID,
+      gas: 800000n, // Set reasonable gas limit for trading
     });
   };
 
@@ -179,6 +180,7 @@ export function useClosePosition(marketId) {
       functionName: 'closePosition',
       args: [marketId, sizeWei, priceLimitWei],
       chainId: SEPOLIA_CHAIN_ID,
+      gas: 700000n, // Set reasonable gas limit for closing
     });
   };
 
@@ -210,6 +212,7 @@ export function useDeposit() {
       functionName: 'deposit',
       args: [tokenAddress, amountWei],
       chainId: SEPOLIA_CHAIN_ID,
+      gas: 500000n, // Set reasonable gas limit
     });
   };
 
@@ -240,6 +243,7 @@ export function useWithdraw() {
       functionName: 'withdraw',
       args: [tokenAddress, amountWei],
       chainId: SEPOLIA_CHAIN_ID,
+      gas: 400000n, // Set reasonable gas limit
     });
   };
 

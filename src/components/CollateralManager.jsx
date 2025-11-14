@@ -1,5 +1,5 @@
 // Component for managing collateral deposits and withdrawals
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   useAccount,
   useReadContract,
@@ -83,12 +83,13 @@ export function CollateralManager() {
     },
   });
 
-  // Check allowance
+  // Check allowance - MUST approve CollateralVault, not ClearingHouse
+  // The vault is what actually calls transferFrom
   const { data: allowance, refetch: refetchAllowance } = useReadContract({
     address: selectedToken.address,
     abi: ERC20_ABI,
     functionName: "allowance",
-    args: [address, SEPOLIA_CONTRACTS.clearingHouse],
+    args: [address, SEPOLIA_CONTRACTS.collateralVault],
     query: {
       enabled: !!address,
       refetchInterval: 5000,
@@ -114,11 +115,13 @@ export function CollateralManager() {
     try {
       const amountWei = parseUnits(amount, selectedToken.decimals);
 
+      // IMPORTANT: Approve the CollateralVault, not ClearingHouse
+      // The vault is what actually calls transferFrom during deposit
       approveToken({
         address: selectedToken.address,
         abi: ERC20_ABI,
         functionName: "approve",
-        args: [SEPOLIA_CONTRACTS.clearingHouse, amountWei],
+        args: [SEPOLIA_CONTRACTS.collateralVault, amountWei],
         chainId: 11155111,
       });
 
@@ -172,21 +175,27 @@ export function CollateralManager() {
     }
   };
 
-  // Handle transaction success
-  if (isApproveSuccess) {
-    toast.success("Tokens approved successfully!", { id: "approve" });
-    refetchAllowance();
-  }
+  // Handle transaction success with useEffect to avoid infinite re-renders
+  useEffect(() => {
+    if (isApproveSuccess) {
+      toast.success("Tokens approved successfully!", { id: "approve" });
+      refetchAllowance();
+    }
+  }, [isApproveSuccess, refetchAllowance]);
 
-  if (isDepositSuccess) {
-    toast.success("Collateral deposited successfully!", { id: "deposit" });
-    setAmount("");
-  }
+  useEffect(() => {
+    if (isDepositSuccess) {
+      toast.success("Collateral deposited successfully!", { id: "deposit" });
+      setAmount("");
+    }
+  }, [isDepositSuccess]);
 
-  if (isWithdrawSuccess) {
-    toast.success("Collateral withdrawn successfully!", { id: "withdraw" });
-    setAmount("");
-  }
+  useEffect(() => {
+    if (isWithdrawSuccess) {
+      toast.success("Collateral withdrawn successfully!", { id: "withdraw" });
+      setAmount("");
+    }
+  }, [isWithdrawSuccess]);
 
   if (!isConnected) {
     return (

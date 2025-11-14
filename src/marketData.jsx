@@ -3,29 +3,34 @@ import { useMarkPrice, useTWAP, useFundingRate } from "./hooks/useVAMM";
 import { useOraclePrice } from "./hooks/useOracle";
 import { SEPOLIA_CONTRACTS, MARKET_IDS, DEFAULT_MARKET_ID } from "./contracts/addresses";
 
-// Both ETH-PERP markets deployed on Sepolia testnet
+// GPU Compute Futures markets deployed on Sepolia testnet
+// Traders speculate on H100 GPU hourly rental prices ($/hour)
 const DEPLOYED_MARKETS = [
   {
     name: "ETH-PERP-V2",
-    displayName: "ETH-PERP ($3.75)",
+    displayName: "ByteStrike-H100",
+    fullName: "H100 GPU Hourly Rate Perpetual",
     type: "Perpetual",
-    baseAsset: "ETH",
-    quoteAsset: "USDC",
-    vammAddress: SEPOLIA_CONTRACTS.vammProxy, // New vAMM with $3.75
+    baseAsset: "GPU-HOURS", // What you're trading: GPU compute hours
+    quoteAsset: "USDC", // What you pay with: Stablecoin
+    vammAddress: SEPOLIA_CONTRACTS.vammProxy, // vAMM with $3.75/hour oracle
     marketId: MARKET_IDS['ETH-PERP-V2'],
     status: "Active",
     isDefault: true,
+    description: "Trade the price of H100 GPU hourly rental rates. Index price: $3.75/hour from real-time market oracles.",
   },
   {
     name: "ETH-PERP",
-    displayName: "ETH-PERP ($2000) [OLD]",
+    displayName: "ByteStrike-H100 [OLD]",
+    fullName: "H100 GPU Hourly Rate Perpetual (Deprecated)",
     type: "Perpetual",
-    baseAsset: "ETH",
+    baseAsset: "GPU-HOURS",
     quoteAsset: "USDC",
-    vammAddress: SEPOLIA_CONTRACTS.vammProxyOld, // Old vAMM with $2000
+    vammAddress: SEPOLIA_CONTRACTS.vammProxyOld, // Old vAMM
     marketId: MARKET_IDS['ETH-PERP'],
     status: "Deprecated",
     isDefault: false,
+    description: "Deprecated market - use ByteStrike-H100 instead",
   },
 ];
 
@@ -61,11 +66,12 @@ export const useMarketsData = () => {
     if (!priceLoadingNew && !priceLoadingOld) {
       const markets = [];
 
-      // Add new market (ETH-PERP-V2)
+      // Add new market (ByteStrike-H100)
       if (markPriceNew && !errorNew) {
         markets.push({
           name: "ETH-PERP-V2",
-          displayName: "ETH-PERP ($3.75)",
+          displayName: "ByteStrike-H100",
+          fullName: "H100 GPU Hourly Rate",
           type: "Perpetual",
           markPrice: parseFloat(markPriceNew),
           change24h: 0, // TODO: Calculate from historical data or events
@@ -75,11 +81,12 @@ export const useMarketsData = () => {
         });
       }
 
-      // Add old market (ETH-PERP)
+      // Add old market (ByteStrike-H100 OLD)
       if (markPriceOld && !errorOld) {
         markets.push({
           name: "ETH-PERP",
-          displayName: "ETH-PERP ($2000) [OLD]",
+          displayName: "ByteStrike-H100 [OLD]",
+          fullName: "H100 GPU Hourly Rate (Deprecated)",
           type: "Perpetual",
           markPrice: parseFloat(markPriceOld),
           change24h: 0,
@@ -155,16 +162,32 @@ export const useMarketRealTimeData = (marketName) => {
   );
 
   useEffect(() => {
-    if (!priceLoading && !twapLoading && !oracleLoading && markPrice && twap && oraclePrice) {
+    // Debug logging
+    console.log('useMarketRealTimeData for', marketName, {
+      markPrice,
+      twap,
+      oraclePrice,
+      priceLoading,
+      twapLoading,
+      oracleLoading,
+    });
+
+    // Update data as soon as we have at least mark price
+    // Other values will use fallbacks until they load
+    if (!priceLoading && markPrice) {
+      const markPriceNum = parseFloat(markPrice);
+
+      // Use fallbacks for values that might still be loading
+      const twapNum = twap ? parseFloat(twap) : markPriceNum;
+      const oraclePriceNum = oraclePrice ? parseFloat(oraclePrice) : markPriceNum;
+
       // Calculate funding rate as: (Mark Price - Index Price) / Index Price
       // This is the "premium" that determines funding payments
-      const markPriceNum = parseFloat(markPrice);
-      const oraclePriceNum = parseFloat(oraclePrice);
       const premium = ((markPriceNum - oraclePriceNum) / oraclePriceNum) * 100;
-      
+
       // Annualized funding rate (assuming 8 hour funding periods, 3x per day)
       const fundingRateAnnualized = premium * 3 * 365;
-      
+
       // Current premium (for next funding payment)
       const fundingRatePercent = premium.toFixed(4);
       const fundingRateDisplay = premium >= 0
@@ -177,13 +200,13 @@ export const useMarketRealTimeData = (marketName) => {
         maximumFractionDigits: 2,
       });
 
-      const twapFormatted = parseFloat(twap).toLocaleString(undefined, {
+      const twapFormatted = twapNum.toLocaleString(undefined, {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       });
 
       // Calculate 24h change (mock - difference between TWAP and current)
-      const change24hMock = ((markPriceNum - parseFloat(twap)) / parseFloat(twap)) * 100;
+      const change24hMock = ((markPriceNum - twapNum) / twapNum) * 100;
       const change24hDisplay = change24hMock.toFixed(2) + '%';
 
       setData({
@@ -196,7 +219,7 @@ export const useMarketRealTimeData = (marketName) => {
         marketId: market.marketId,
         // Raw values
         markPriceRaw: markPriceNum,
-        twapRaw: parseFloat(twap),
+        twapRaw: twapNum,
         oraclePriceRaw: oraclePriceNum,
         fundingRateRaw: premium / 100, // As decimal
         // Formatted for display
@@ -213,13 +236,19 @@ export const useMarketRealTimeData = (marketName) => {
         // Helper info
         premium: premium.toFixed(6) + '%',
         premiumRaw: premium,
+        // Loading states for individual values
+        isPriceLoaded: !priceLoading,
+        isTwapLoaded: !twapLoading,
+        isOracleLoaded: !oracleLoading,
       });
     }
   }, [markPrice, twap, oraclePrice, cumulativeFunding, lastFundingTime, priceLoading, twapLoading, oracleLoading, market]);
 
   return {
     data,
-    isLoading: priceLoading || twapLoading || oracleLoading,
+    // Only show loading if we don't have data yet (mark price hasn't loaded)
+    // Once we have data, show it even if TWAP/Oracle are still loading
+    isLoading: priceLoading || !data,
     error: null,
   };
 };

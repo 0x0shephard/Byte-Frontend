@@ -1,5 +1,5 @@
 // src/components/TradingPanel.js
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import ReactDOM from "react-dom";
 import { toast } from "react-hot-toast";
 import "./tradingpanel.css";
@@ -92,6 +92,46 @@ export const TradingPanel = ({ selectedMarket }) => {
     hash,
   } = useOpenPosition(marketId);
 
+  // Get market name early to use in hooks
+  const marketName =
+    typeof selectedMarket === "string" ? selectedMarket : selectedMarket?.name;
+
+  // Use real-time data hook instead of static getMarketDetails
+  // IMPORTANT: This must be called before any conditional returns
+  const { data: market, isLoading, error } = useMarketRealTimeData(marketName);
+
+  // Handle trade success with useEffect to avoid infinite re-renders
+  // IMPORTANT: useEffect must be called before conditional returns
+  useEffect(() => {
+    if (isSuccess && hash) {
+      toast.success(
+        <div>
+          <div>Position opened successfully!</div>
+          <a
+            href={`https://sepolia.etherscan.io/tx/${hash}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ textDecoration: "underline", fontSize: "0.9em" }}
+          >
+            View on Etherscan →
+          </a>
+        </div>,
+        { id: "trade", duration: 5000 }
+      );
+      // Reset form
+      setSize("");
+      setPriceLimit("");
+    }
+  }, [isSuccess, hash]);
+
+  // Handle trade error with useEffect to avoid infinite re-renders
+  useEffect(() => {
+    if (tradeError) {
+      toast.error("Trade failed: " + tradeError.message, { id: "trade" });
+    }
+  }, [tradeError]);
+
+  // Now we can do conditional returns
   if (!selectedMarket) {
     return (
       <div className="trading-panel-placeholder">
@@ -100,12 +140,6 @@ export const TradingPanel = ({ selectedMarket }) => {
       </div>
     );
   }
-
-  const marketName =
-    typeof selectedMarket === "string" ? selectedMarket : selectedMarket.name;
-
-  // Use real-time data hook instead of static getMarketDetails
-  const { data: market, isLoading, error } = useMarketRealTimeData(marketName);
 
   if (isLoading) {
     return (
@@ -135,8 +169,8 @@ export const TradingPanel = ({ selectedMarket }) => {
   const changeIsPositive = market.change24hValue >= 0;
 
   // --- DYNAMIC LABELS ---
-  const buyLabel = "Buy (Long)";
-  const sellLabel = "Sell (Short)";
+  const buyLabel = "Buy GPU Hours (Long)";
+  const sellLabel = "Sell GPU Hours (Short)";
 
   const handleSizeButtonClick = (percentage) => {
     const simulatedTotal = 2.5;
@@ -152,8 +186,41 @@ export const TradingPanel = ({ selectedMarket }) => {
 
     try {
       const isLong = side === "Buy";
-      const priceLimitValue =
-        priceLimit && parseFloat(priceLimit) > 0 ? priceLimit : 0;
+
+      // Smart slippage protection:
+      // - If user enters 0 or leaves empty: use 0 (no limit, market order)
+      // - If user enters a value: validate it makes sense for the trade direction
+      let priceLimitValue = 0; // Default: no slippage protection (market order)
+
+      if (priceLimit && parseFloat(priceLimit) > 0) {
+        const priceLimitNum = parseFloat(priceLimit);
+        const currentPrice = parseFloat(market.price);
+
+        // Validate slippage limit makes sense
+        if (isLong) {
+          // LONG: buying base, want price <= limit (pay at most X)
+          // Warn if limit is way below market (would always fail)
+          if (priceLimitNum < currentPrice * 0.5) {
+            toast.error(
+              `Price limit $${priceLimitNum.toFixed(2)} is too low. Current price is $${currentPrice.toFixed(2)}. ` +
+              `For longs, set a limit above the current price.`
+            );
+            return;
+          }
+        } else {
+          // SHORT: selling base, want price >= limit (sell for at least X)
+          // Warn if limit is way above market (would always fail)
+          if (priceLimitNum > currentPrice * 2) {
+            toast.error(
+              `Price limit $${priceLimitNum.toFixed(2)} is too high. Current price is $${currentPrice.toFixed(2)}. ` +
+              `For shorts, set a limit below the current price or use 0 for market order.`
+            );
+            return;
+          }
+        }
+
+        priceLimitValue = priceLimitNum;
+      }
 
       openPosition(isLong, size, priceLimitValue);
       toast.loading(
@@ -165,32 +232,6 @@ export const TradingPanel = ({ selectedMarket }) => {
       toast.error("Failed to execute trade: " + error.message);
     }
   };
-
-  // Handle trade success
-  if (isSuccess && hash) {
-    toast.success(
-      <div>
-        <div>Position opened successfully!</div>
-        <a
-          href={`https://sepolia.etherscan.io/tx/${hash}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ textDecoration: "underline", fontSize: "0.9em" }}
-        >
-          View on Etherscan →
-        </a>
-      </div>,
-      { id: "trade", duration: 5000 }
-    );
-    // Reset form
-    setSize("");
-    setPriceLimit("");
-  }
-
-  // Handle trade error
-  if (tradeError) {
-    toast.error("Trade failed: " + tradeError.message, { id: "trade" });
-  }
 
   return (
     <div className="trading-panel-container">
@@ -218,11 +259,11 @@ export const TradingPanel = ({ selectedMarket }) => {
             <span className="label">
               Mark Price
               <InfoTooltip
-                title="Mark Price"
-                description="The current trading price from the virtual Automated Market Maker (vAMM). This is the price at which trades are executed on the platform."
+                title="Mark Price ($/hour)"
+                description="The current trading price for H100 GPU compute hours from the vAMM. This is the price at which you can buy or sell GPU-hour exposure on ByteStrike."
               />
             </span>
-            <span className="value price-mark">${market.price}</span>
+            <span className="value price-mark">${market.price}/hr</span>
           </div>
           {isPerpetual && (
             <>
@@ -231,20 +272,20 @@ export const TradingPanel = ({ selectedMarket }) => {
                   TWAP (15m)
                   <InfoTooltip
                     title="TWAP (15 min)"
-                    description="Time-Weighted Average Price over the last 15 minutes. This smoothed price helps prevent manipulation and is used for funding rate calculations."
+                    description="Time-Weighted Average Price of H100 GPU hours over the last 15 minutes. This smoothed price helps prevent manipulation and is used for funding rate calculations."
                   />
                 </span>
-                <span className="value">${market.vammPrice}</span>
+                <span className="value">${market.vammPrice}/hr</span>
               </div>
               <div className="stat-item">
                 <span className="label">
                   Index Price
                   <InfoTooltip
-                    title="Index Price"
-                    description="The reference price from external oracles (like Chainlink). Represents the spot market price and is used to calculate funding rates and prevent market manipulation."
+                    title="Index Price (Oracle)"
+                    description="The reference price from external oracles tracking real H100 GPU rental rates. Currently fixed at $3.75/hour. Used to calculate funding rates and anchor the perpetual to spot market."
                   />
                 </span>
-                <span className="value">${market.indexPrice}</span>
+                <span className="value">${market.indexPrice}/hr</span>
               </div>
             </>
           )}
@@ -284,7 +325,7 @@ export const TradingPanel = ({ selectedMarket }) => {
                 Funding Rate
                 <InfoTooltip
                   title="Funding Rate"
-                  description="The periodic payment between long and short positions every 8 hours. Positive rates mean longs pay shorts; negative rates mean shorts pay longs. This keeps the perpetual price anchored to the spot price."
+                  description="The periodic payment between long and short positions every 8 hours. Positive rates mean longs (GPU buyers) pay shorts (GPU sellers); negative means shorts pay longs. This keeps the perpetual price anchored to real H100 rental market rates."
                 />
               </span>
               <span className="value funding-rate">
@@ -325,20 +366,66 @@ export const TradingPanel = ({ selectedMarket }) => {
           </div>
 
           <div className="tp-form-group">
-            <label>Price Limit ({market.quoteAsset}) - Optional</label>
+            <label>
+              Price Limit ($/hr) - Optional
+              <InfoTooltip
+                title="Price Limit (Slippage Protection)"
+                description={
+                  side === "Buy"
+                    ? "For LONG positions: Maximum price per GPU-hour you're willing to pay. Leave at 0 for market order. Example: If market is $3.75/hr, set to $4.00/hr to accept up to 6.6% slippage."
+                    : "For SHORT positions: Minimum price per GPU-hour you're willing to accept. Leave at 0 for market order. Example: If market is $3.75/hr, set to $3.50/hr to accept up to 6.6% slippage."
+                }
+              />
+            </label>
             <div className="input-wrapper">
               <input
                 type="text"
                 className="tp-input"
-                placeholder="0.00 (0 = market)"
+                placeholder={
+                  side === "Buy"
+                    ? "0.00 (0 = market, or max price to pay)"
+                    : "0.00 (0 = market, or min price to accept)"
+                }
                 value={priceLimit}
                 onChange={(e) => setPriceLimit(e.target.value)}
               />
             </div>
+            {priceLimit && parseFloat(priceLimit) > 0 && (
+              <div style={{ fontSize: "0.75rem", marginTop: "4px", color: "#888" }}>
+                {side === "Buy" ? (
+                  <span>
+                    Max slippage:{" "}
+                    {(
+                      ((parseFloat(priceLimit) - parseFloat(market.price)) /
+                        parseFloat(market.price)) *
+                      100
+                    ).toFixed(2)}
+                    %
+                  </span>
+                ) : (
+                  <span>
+                    Min acceptable price: $
+                    {parseFloat(priceLimit).toFixed(2)} (
+                    {(
+                      ((parseFloat(market.price) - parseFloat(priceLimit)) /
+                        parseFloat(market.price)) *
+                      100
+                    ).toFixed(2)}
+                    % below market)
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="tp-form-group">
-            <label>Size</label>
+            <label>
+              Size
+              <InfoTooltip
+                title="Position Size"
+                description="The number of H100 GPU compute hours you want to trade. Example: Size of 100 means you're opening a position on 100 GPU-hours. At $3.75/hr, this is $375 notional value."
+              />
+            </label>
             <div className="input-wrapper">
               <input
                 type="text"
