@@ -6,7 +6,7 @@ import "./tradingpanel.css";
 import { useMarketRealTimeData } from "./marketData";
 import MintUSDC from "./components/MintUSDC";
 import CollateralManager from "./components/CollateralManager";
-import { useOpenPosition, useAccountValue } from "./hooks/useClearingHouse";
+import { useOpenPosition, useAccountValue, useMarketRiskParams } from "./hooks/useClearingHouse";
 import { MARKET_IDS } from "./contracts/addresses";
 
 // Info Tooltip Component with Portal
@@ -82,6 +82,9 @@ export const TradingPanel = ({ selectedMarket }) => {
 
   // Get account value
   const { accountValue, isLoading: isLoadingAccount } = useAccountValue();
+
+  // Get market risk parameters
+  const { riskParams, isLoading: isLoadingRiskParams } = useMarketRiskParams(marketId);
 
   // Trading hook
   const {
@@ -341,6 +344,66 @@ export const TradingPanel = ({ selectedMarket }) => {
               </span>
             </div>
           )}
+
+          {/* IMR (Initial Margin Requirement) */}
+          <div className="stat-item">
+            <span className="label">
+              IMR
+              <InfoTooltip
+                title="Initial Margin Requirement"
+                description="The minimum margin required to open a new position. For example, 10% IMR means you need $100 margin to open a $1000 position (10x leverage)."
+              />
+            </span>
+            <span className="value">
+              {isLoadingRiskParams ? (
+                <span className="loading-text">...</span>
+              ) : riskParams ? (
+                <span className="risk-value">{riskParams.imrPercent}%</span>
+              ) : (
+                <span className="na-text">N/A</span>
+              )}
+            </span>
+          </div>
+
+          {/* MMR (Maintenance Margin Requirement) */}
+          <div className="stat-item">
+            <span className="label">
+              MMR
+              <InfoTooltip
+                title="Maintenance Margin Requirement"
+                description="The minimum margin needed to keep your position open. If your margin falls below this level, your position can be liquidated. Lower than IMR to give you buffer room."
+              />
+            </span>
+            <span className="value">
+              {isLoadingRiskParams ? (
+                <span className="loading-text">...</span>
+              ) : riskParams ? (
+                <span className="risk-value">{riskParams.mmrPercent}%</span>
+              ) : (
+                <span className="na-text">N/A</span>
+              )}
+            </span>
+          </div>
+
+          {/* Liquidation Penalty (optional, can be shown) */}
+          <div className="stat-item">
+            <span className="label">
+              Liq. Penalty
+              <InfoTooltip
+                title="Liquidation Penalty"
+                description="The penalty charged if your position gets liquidated. This goes to the liquidator (50%) and protocol insurance fund (50%). Avoid liquidation!"
+              />
+            </span>
+            <span className="value">
+              {isLoadingRiskParams ? (
+                <span className="loading-text">...</span>
+              ) : riskParams ? (
+                <span className="risk-value penalty">{riskParams.liquidationPenaltyPercent}%</span>
+              ) : (
+                <span className="na-text">N/A</span>
+              )}
+            </span>
+          </div>
         </div>
 
         {/* Divider */}

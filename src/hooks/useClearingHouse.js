@@ -255,3 +255,73 @@ export function useWithdraw() {
     hash,
   };
 }
+
+/**
+ * Get market risk parameters (IMR, MMR, liquidation penalty)
+ * @param {string} marketId - Market ID (keccak256 of market name)
+ */
+export function useMarketRiskParams(marketId) {
+  const { data, isLoading, error, refetch } = useReadContract({
+    address: SEPOLIA_CONTRACTS.clearingHouse,
+    abi: ClearingHouseABI.abi,
+    functionName: 'marketRiskParams',
+    args: [marketId],
+    chainId: SEPOLIA_CHAIN_ID,
+    query: {
+      enabled: !!marketId,
+      refetchInterval: 30000, // Refetch every 30 seconds (risk params rarely change)
+    },
+  });
+
+  // Debug logging
+  console.log('useMarketRiskParams Debug:', {
+    marketId,
+    isLoading,
+    error: error?.message,
+    data,
+    dataType: typeof data,
+  });
+
+  if (!data || !marketId) {
+    return {
+      riskParams: null,
+      isLoading,
+      error,
+      refetch,
+    };
+  }
+
+  // MarketRiskParams struct: { imrBps, mmrBps, liquidationPenaltyBps, penaltyCap }
+  // Data might be returned as array [imrBps, mmrBps, liquidationPenaltyBps, penaltyCap]
+  const imrBps = data[0] || data.imrBps || 0n;
+  const mmrBps = data[1] || data.mmrBps || 0n;
+  const liquidationPenaltyBps = data[2] || data.liquidationPenaltyBps || 0n;
+  const penaltyCap = data[3] || data.penaltyCap || 0n;
+
+  console.log('useMarketRiskParams Parsed:', {
+    imrBps: String(imrBps),
+    mmrBps: String(mmrBps),
+    liquidationPenaltyBps: String(liquidationPenaltyBps),
+    penaltyCap: String(penaltyCap),
+  });
+
+  const riskParams = {
+    imrBps: Number(imrBps),
+    mmrBps: Number(mmrBps),
+    liquidationPenaltyBps: Number(liquidationPenaltyBps),
+    penaltyCap: formatUnits(penaltyCap, 18), // Assuming quote token has 18 decimals
+    // Human-readable percentages
+    imrPercent: Number(imrBps) / 100, // bps to percent (e.g., 1000 bps = 10%)
+    mmrPercent: Number(mmrBps) / 100,
+    liquidationPenaltyPercent: Number(liquidationPenaltyBps) / 100,
+  };
+
+  console.log('useMarketRiskParams Final:', riskParams);
+
+  return {
+    riskParams,
+    isLoading,
+    error,
+    refetch,
+  };
+}

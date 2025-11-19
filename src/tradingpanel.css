@@ -120,6 +120,23 @@
   color: var(--tp-text-secondary);
 }
 
+/* --- RISK PARAMETERS STYLES --- */
+.risk-value {
+  font-weight: 600;
+  color: var(--tp-accent-blue);
+}
+.risk-value.penalty {
+  color: var(--tp-accent-red);
+}
+.loading-text {
+  color: var(--tp-text-secondary);
+  font-style: italic;
+}
+.na-text {
+  color: var(--tp-text-secondary);
+  opacity: 0.6;
+}
+
 /* --- INFO TOOLTIP STYLES --- */
 .info-icon-wrapper {
   position: relative;
